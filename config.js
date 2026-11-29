@@ -1,7 +1,10 @@
-/* Supabase project settings.
-   Paste your Project URL and anon/public key below.
-   Never put the service_role key in this file. */
-window.APP_CONFIG = {
-  supabaseUrl: "YOUR_SUPABASE_PROJECT_URL",
-  supabaseAnonKey: "YOUR_SUPABASE_ANON_KEY"
+// Firebase Web App configuration (Firebase Console > Project settings > Your apps).
+// This is public client configuration. Never place service-account credentials here.
+window.FIREBASE_CONFIG = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+  appId: "YOUR_APP_ID"
 };
