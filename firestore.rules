@@ -4,43 +4,35 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null;
     }
-
+    function designatedAdmin() {
+      return signedIn()
+        && request.auth.token.email == '424990yamashitayui.eishinkan@gmail.com';
+    }
     function userDoc() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
-
     function activeUser() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && userDoc().active != false;
     }
-
     function roleIs(role) {
       return activeUser() && userDoc().role == role;
     }
-
     function staff() {
       return activeUser() && userDoc().role in ['admin', 'teacher'];
     }
-
     function admin() {
       return roleIs('admin');
     }
 
     match /users/{uid} {
-      // 本人は自分のプロフィールを直接取得できる。管理者は全利用者を取得できる。
-      // ここで activeUser() を使うと自分の users ドキュメントを読む判定が循環する。
       allow read: if signedIn() && (request.auth.uid == uid || admin());
-
-      // 初回登録時は bootstrap と本人の管理者プロフィールを同一トランザクションで作成する。
-      // 初期管理者確定後の新規利用者は受験者としてのみ自己登録できる。
       allow create: if
-        (signedIn()
+        (designatedAdmin()
           && request.auth.uid == uid
           && request.resource.data.role == 'admin'
-          && request.resource.data.active == true
-          && !exists(/databases/$(database)/documents/system/bootstrap)
-          && getAfter(/databases/$(database)/documents/system/bootstrap).data.adminUid == uid)
+          && request.resource.data.active == true)
         || (signedIn()
           && request.auth.uid == uid
           && request.resource.data.role == 'student'
@@ -48,28 +40,32 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/system/bootstrap))
         || (admin()
           && request.resource.data.role in ['admin', 'teacher', 'student']);
-
-      // 権限・利用停止の変更は管理者だけ。初回 bootstrap の本人だけは初期管理者化できる。
-      allow update: if (admin()
-          && request.resource.data.role in ['admin', 'teacher', 'student']
-          && request.resource.data.active is bool)
-        || (signedIn()
+      allow update: if
+        (designatedAdmin()
           && request.auth.uid == uid
-          && !exists(/databases/$(database)/documents/system/bootstrap)
-          && getAfter(/databases/$(database)/documents/system/bootstrap).data.adminUid == uid
           && request.resource.data.role == 'admin'
-          && request.resource.data.active == true);
-
-
-
+          && request.resource.data.active == true)
+        || (admin()
+          && request.resource.data.role in ['admin', 'teacher', 'student']
+          && request.resource.data.active is bool);
       allow delete: if admin() && uid != request.auth.uid;
+    }
+
+    match /system/{docId} {
+      allow read: if signedIn();
+      allow create: if docId == 'bootstrap'
+        && designatedAdmin()
+        && request.resource.data.adminUid == request.auth.uid;
+      allow update: if docId == 'bootstrap'
+        && designatedAdmin()
+        && request.resource.data.adminUid == request.auth.uid;
+      allow delete: if false;
     }
 
     match /exams/{examId} {
       allow read: if staff() || (roleIs('student') && resource.data.status == 'published');
       allow create: if staff() && request.resource.data.createdBy == request.auth.uid;
       allow update, delete: if staff();
-
       match /questions/{questionId} {
         allow read: if staff() ||
           (roleIs('student') &&
@@ -77,19 +73,15 @@ service cloud.firestore {
         allow create, update, delete: if staff();
       }
     }
-
     match /answerKeys/{questionId} {
       allow read, write: if staff();
     }
-
     match /attempts/{attemptId} {
       allow read: if staff() ||
         (activeUser() && resource.data.studentId == request.auth.uid);
-
       allow create: if roleIs('student')
         && request.resource.data.studentId == request.auth.uid
         && request.resource.data.status == 'in_progress';
-
       allow update: if staff() ||
         (activeUser()
           && resource.data.studentId == request.auth.uid
@@ -99,30 +91,16 @@ service cloud.firestore {
           && request.resource.data.status == 'submitted'
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'submittedAt', 'autoSubmitted']));
-
       allow delete: if admin();
-
       match /responses/{responseId} {
         allow read: if staff() ||
           (activeUser() &&
             get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid);
-
         allow create: if roleIs('student')
           && get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid
           && get(/databases/$(database)/documents/attempts/$(attemptId)).data.status == 'in_progress';
-
         allow update, delete: if staff();
       }
     }
   }
 }
-    match /system/{docId} {
-      // 初期管理者の判定に必要な bootstrap 情報。
-      allow read: if signedIn();
-      allow create: if docId == 'bootstrap'
-        && signedIn()
-        && request.resource.data.adminUid == request.auth.uid
-        && !exists(/databases/$(database)/documents/system/bootstrap)
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
-      allow update, delete: if false;
-    }
