@@ -1,9 +1,11 @@
 /* Firebase-powered Online-form portal. */
 (() => {
   const $=id=>document.getElementById(id);
-  const state={auth:null,db:null,user:null,profile:null,exams:[],exam:null,questions:[],answers:{},timer:null,remaining:0};
+  const state={auth:null,db:null,user:null,profile:null,exams:[],exam:null,questions:[],answers:{},timer:null,remaining:0,pendingDisplayName:""};
   const roleLabels={admin:"管理者",teacher:"先生",student:"受験者"};
-  const nav={admin:[["dashboard","ダッシュボード"],["exams","試験管理"],["users","利用者管理"]],teacher:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["results","受験結果"]],student:[["dashboard","ダッシュボード"],["exams","受験できる試験"],["history","受験履歴"]]};
+  const nav={admin:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["users","利用者管理"],["password","パスワード変更"]],teacher:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["results","受験結果"],["password","パスワード変更"]],student:[["dashboard","ダッシュボード"],["exams","受験できる試験"],["history","受験履歴"],["password","パスワード変更"]]};
+  const paths={dashboard:"/dashboard",exams:"/exams",create:"/exams/create",users:"/users",results:"/results",history:"/history",password:"/settings/password"};
+  const pathToPage=Object.fromEntries(Object.entries(paths).map(([k,v])=>[v,k]));
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const show=id=>["loading","auth-screen","app-shell"].forEach(x=>$(x).classList.toggle("hidden",x!==id));
   function toast(s){const e=$("toast");e.textContent=s;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),3500)}
@@ -13,24 +15,26 @@
     if(!requireConfig()){show("auth-screen");fail("Firebase設定が未入力です。GitHubのconfig.jsにFirebase Webアプリ設定を入力してください。");return}
     if(!firebase.apps.length)firebase.initializeApp(window.FIREBASE_CONFIG);
     state.auth=firebase.auth();state.db=firebase.firestore();
-    state.auth.onAuthStateChanged(async user=>{if(user)await enter(user);else{state.user=null;state.profile=null;show("auth-screen")}});
+    state.auth.languageCode="ja";
+    state.auth.onAuthStateChanged(async user=>{if(user)await enter(user);else{state.user=null;state.profile=null;show("auth-screen");renderAuthRoute()}});
   }
   async function enter(user){
     state.user=user;
     try{
-      const snap=await state.db.collection("users").doc(user.uid).get();
-      if(!snap.exists && user.providerData?.some(p=>p.providerId==="google.com")){
-        const profile={displayName:user.displayName||user.email||"Google利用者",email:user.email||"",role:"student",active:true,authProvider:"google.com",createdAt:firebase.firestore.FieldValue.serverTimestamp()};
-        await state.db.collection("users").doc(user.uid).set(profile);
+      const ref=state.db.collection("users").doc(user.uid);
+      const snap=await ref.get();
+      if(!snap.exists){
+        const profile={displayName:state.pendingDisplayName||user.displayName||user.email||"利用者",email:user.email||"",role:"student",active:true,authProvider:user.providerData?.map(p=>p.providerId).join(",")||"unknown",createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+        await ref.set(profile);
         state.profile={...profile};
-      }else if(!snap.exists||snap.data().active===false){
-        await state.auth.signOut();show("auth-screen");fail("利用者情報がありません。管理者にアカウント登録を依頼してください。");return
+        state.pendingDisplayName="";
       }else{
         state.profile=snap.data();
       }
+      if(state.profile.active===false){await state.auth.signOut();show("auth-screen");fail("このアカウントは利用停止中です。管理者にお問い合わせください。");return}
       if(!["admin","teacher","student"].includes(state.profile.role)){await state.auth.signOut();show("auth-screen");fail("アカウントの権限が設定されていません。");return}
       $("user-name").textContent=state.profile.displayName||user.email;$("user-role").textContent=roleLabels[state.profile.role];$("user-initial").textContent=(state.profile.displayName||user.email||"U").slice(0,1).toUpperCase();
-      buildNav();show("app-shell");await navigate("dashboard");
+      buildNav();show("app-shell");await dispatchRoute();
     }catch(e){show("auth-screen");fail("利用者情報の取得に失敗しました: "+e.message)}
   }
   function buildNav(){
@@ -38,9 +42,35 @@
     $("navigation").querySelectorAll("button").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
   }
   function pageTitle(p){return (nav[state.profile.role]||[]).find(x=>x[0]===p)?.[1]||"ダッシュボード"}
-  async function navigate(p){
+  function setPath(path){if(location.pathname!==path)history.pushState({}, "", path)}
+  function renderAuthRoute(){
+    const path=location.pathname.replace(/\/+$/,"")||"/";
+    const mode=path==="/signup"?"signup":path==="/forgot-password"?"reset":"login";
+    $("login-form").classList.toggle("hidden",mode!=="login");
+    $("signup-form").classList.toggle("hidden",mode!=="signup");
+    $("reset-form").classList.toggle("hidden",mode!=="reset");
+    $("auth-title").textContent=mode==="signup"?"新規アカウント登録":mode==="reset"?"パスワード再設定":"ログイン";
+    $("auth-subtitle").textContent=mode==="signup"?"メールアドレスでアカウントを作成します。":mode==="reset"?"登録メールアドレスに再設定リンクを送信します。":"アカウントでログインしてください。";
+    $("google-login").classList.toggle("hidden",mode==="reset");
+    $("auth-divider").classList.toggle("hidden",mode==="reset");
+    $("auth-error").textContent="";
+  }
+  async function dispatchRoute(){
+    const path=location.pathname.replace(/\/+$/,"")||"/";
+    if(["/login","/signup","/forgot-password"].includes(path)){setPath("/dashboard");return navigate("dashboard",false)}
+    if(path.startsWith("/exams/")&&path!=="/exams/create"){
+      const id=decodeURIComponent(path.slice("/exams/".length));
+      if(id)return openExam(id,false);
+    }
+    const page=pathToPage[path]||"dashboard";
+    if(!nav[state.profile.role].some(x=>x[0]===page)){setPath(paths.dashboard);return navigate("dashboard",false)}
+    return navigate(page,false);
+  }
+  async function navigate(p,push=true){
+    const path=paths[p]||paths.dashboard;
+    if(push)setPath(path);
     $("page-title").textContent=pageTitle(p);$("navigation").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));$("sidebar").classList.remove("open");
-    if(p==="dashboard")return dashboard();if(p==="exams")return examsPage();if(p==="create")return createPage();if(p==="users")return usersPage();if(p==="results")return resultsPage();if(p==="history")return historyPage();
+    if(p==="dashboard")return dashboard();if(p==="exams")return examsPage();if(p==="create")return createPage();if(p==="users")return usersPage();if(p==="results")return resultsPage();if(p==="history")return historyPage();if(p==="password")return passwordPage();
   }
   async function getExams(){
     let q=state.db.collection("exams").orderBy("createdAt","desc");
@@ -63,7 +93,8 @@
     $("view").innerHTML='<div class="page-heading"><div><h1>試験を作成</h1><p>試験の基本情報を登録します。</p></div></div><section class="panel"><form id="exam-form"><div class="form-grid"><label class="field full">試験名<input name="title" maxlength="120" required></label><label class="field full">説明<textarea name="description"></textarea></label><label class="field">制限時間（分）<input name="duration" type="number" min="1" max="600" value="50" required></label><label class="field">受験コード<input name="code" minlength="4" maxlength="20" required></label><label class="field">開始日時<input name="start" type="datetime-local"></label><label class="field">終了日時<input name="end" type="datetime-local"></label></div><div class="form-actions"><button class="primary-button">下書きで作成</button></div></form></section>';
     $("exam-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await state.db.collection("exams").add({title:f.get("title").trim(),description:f.get("description").trim(),durationMinutes:Number(f.get("duration")),accessCode:f.get("code").trim(),status:"draft",createdBy:state.user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),startsAt:f.get("start")?firebase.firestore.Timestamp.fromDate(new Date(f.get("start"))):null,endsAt:f.get("end")?firebase.firestore.Timestamp.fromDate(new Date(f.get("end"))):null});toast("試験を作成しました");navigate("exams")}catch(err){toast("作成失敗: "+err.message)}};
   }
-  async function openExam(id){
+  async function openExam(id,push=true){
+    if(push)setPath("/exams/"+encodeURIComponent(id));
     try{
       const ref=state.db.collection("exams").doc(id),snap=await ref.get();if(!snap.exists)return toast("試験が見つかりません");const exam={id,...snap.data()};
       const qs=await ref.collection("questions").orderBy("sortOrder").get();const questions=qs.docs.map(d=>({id:d.id,...d.data()}));
@@ -95,7 +126,7 @@
     const {exam,questions,attemptId}=state.exam;
     try{
       const batch=state.db.batch();questions.forEach(q=>batch.set(state.db.collection("attempts").doc(attemptId).collection("responses").doc(q.id),{questionId:q.id,answerText:String(state.answers[q.id]||""),status:"pending",score:null}));
-      batch.update(state.db.collection("attempts").doc(attemptId),{status:"submitted",submittedAt:firebase.firestore.FieldValue.serverTimestamp(),autoSubmitted:!!auto});await batch.commit();state.exam=null;toast(auto?"時間切れのため答案を提出しました":"答案を提出しました");historyPage();
+      batch.update(state.db.collection("attempts").doc(attemptId),{status:"submitted",submittedAt:firebase.firestore.FieldValue.serverTimestamp(),autoSubmitted:!!auto});await batch.commit();state.exam=null;toast(auto?"時間切れのため答案を提出しました":"答案を提出しました");navigate("history");
     }catch(e){toast("提出に失敗しました: "+e.message)}
   }
   async function historyPage(){
@@ -115,8 +146,19 @@
       $("users").querySelectorAll(".save-user").forEach(btn=>btn.onclick=async()=>{const row=btn.closest("tr"),uid=btn.dataset.uid,role=row.querySelector(".role-select").value,active=row.querySelector(".active-select").value==="true";btn.disabled=true;btn.textContent="保存中…";try{await state.db.collection("users").doc(uid).update({role,active,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});btn.textContent="保存済み";toast("利用権限を更新しました");if(uid===state.user.uid){if(!active){await state.auth.signOut();return}await enter(state.user)}}catch(e){btn.disabled=false;btn.textContent="保存";toast("保存できませんでした: "+e.message)}});
     }catch(e){$("users").textContent="利用者一覧の取得に失敗しました: "+e.message}
   }
-  $("login-form").addEventListener("submit",async e=>{e.preventDefault();fail("");try{await state.auth.signInWithEmailAndPassword($("email").value.trim(),$("password").value)}catch(err){fail("ログインできませんでした。入力内容を確認してください。")}});
+  async function passwordPage(){
+    const hasPassword=state.user.providerData?.some(p=>p.providerId==="password");
+    $("page-title").textContent="パスワード変更";
+    $("view").innerHTML='<div class="page-heading"><div><h1>パスワード変更</h1><p>ログイン中のアカウントのパスワードを変更します。</p></div></div>'+(hasPassword?'<section class="panel"><form id="password-form" class="form-stack"><label>現在のパスワード<input name="current" type="password" autocomplete="current-password" required></label><label>新しいパスワード（6文字以上）<input name="next" type="password" minlength="6" autocomplete="new-password" required></label><label>新しいパスワード（確認）<input name="confirm" type="password" minlength="6" autocomplete="new-password" required></label><div id="password-error" class="error-message"></div><div class="form-actions"><button class="primary-button">パスワードを変更</button></div></form></section>':'<section class="panel"><p>このアカウントはGoogleログインを使用しています。パスワードはGoogleアカウント側で管理・変更してください。</p><a href="https://myaccount.google.com/security" target="_blank" rel="noopener">Googleアカウントのセキュリティ設定</a></section>');
+    $("password-form")?.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.currentTarget),current=String(f.get("current")),next=String(f.get("next")),confirm=String(f.get("confirm")),err=$("password-error");err.textContent="";if(next!==confirm){err.textContent="新しいパスワードが一致しません。";return}if(current===next){err.textContent="現在と異なるパスワードを設定してください。";return}try{const credential=firebase.auth.EmailAuthProvider.credential(state.user.email,current);await state.user.reauthenticateWithCredential(credential);await state.user.updatePassword(next);toast("パスワードを変更しました");e.currentTarget.reset()}catch(error){err.textContent=error.code==="auth/wrong-password"||error.code==="auth/invalid-credential"?"現在のパスワードが正しくありません。":error.code==="auth/requires-recent-login"?"再ログインしてから、もう一度お試しください。":"変更に失敗しました: "+error.message}});
+  }
+  $("login-form").addEventListener("submit",async e=>{e.preventDefault();$("auth-error").textContent="";try{await state.auth.signInWithEmailAndPassword($("email").value.trim(),$("password").value)}catch(err){fail("ログインできませんでした。入力内容を確認してください。")}});
+  $("signup-form").addEventListener("submit",async e=>{e.preventDefault();fail("");const f=new FormData(e.currentTarget),name=String(f.get("name")).trim(),email=String(f.get("email")).trim(),password=String(f.get("password")),confirm=String(f.get("confirm"));if(password!==confirm){fail("パスワードが一致しません。");return}if(password.length<6){fail("パスワードは6文字以上で入力してください。");return}state.pendingDisplayName=name;try{await state.auth.createUserWithEmailAndPassword(email,password)}catch(err){state.pendingDisplayName="";fail(err.code==="auth/email-already-in-use"?"このメールアドレスは既に登録されています。":err.code==="auth/weak-password"?"パスワードを6文字以上にしてください。":"登録できませんでした: "+err.message)}});
+  $("reset-form").addEventListener("submit",async e=>{e.preventDefault();fail("");const email=$("reset-email").value.trim();try{await state.auth.sendPasswordResetEmail(email);fail("再設定用メールを送信しました。メールをご確認ください。")}catch(err){fail("メールを送信できませんでした: "+err.message)}});
   $("google-login").addEventListener("click",async()=>{fail("");try{const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await state.auth.signInWithPopup(provider)}catch(err){fail(err.code==="auth/popup-closed-by-user"?"Googleログインをキャンセルしました。":"Googleログインに失敗しました: "+err.message)}});
-  $("logout-button").onclick=()=>state.auth.signOut();$("menu-toggle").onclick=()=>$("sidebar").classList.toggle("open");
+  document.querySelectorAll("[data-auth-route]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();const route=link.dataset.authRoute;setPath(route==="signup"?"/signup":route==="reset"?"/forgot-password":"/login");renderAuthRoute()}));
+  $("logout-button").onclick=()=>{setPath("/login");state.auth.signOut()};$("menu-toggle").onclick=()=>$("sidebar").classList.toggle("open");
+  $("sidebar-home").addEventListener("click",e=>{e.preventDefault();navigate("dashboard")});
+  window.addEventListener("popstate",()=>{if(state.user)dispatchRoute();else{show("auth-screen");renderAuthRoute()}});
   init().catch(e=>{show("auth-screen");fail("起動エラー: "+e.message)});
 })();
