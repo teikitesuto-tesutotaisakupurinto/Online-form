@@ -39,7 +39,8 @@ service cloud.firestore {
         && resource.data.status == 'in_progress'
         && request.resource.data.studentId == resource.data.studentId
         && request.resource.data.examId == resource.data.examId
-        && request.resource.data.status == 'submitted');
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','submittedAt','autoSubmitted']));
       allow delete: if admin();
 
       match /responses/{responseId} {
