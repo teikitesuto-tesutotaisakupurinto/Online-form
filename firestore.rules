@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function activeUser() { return signedIn() && userDoc().active != false; }
+    function roleIs(r) { return activeUser() && userDoc().role == r; }
+    function staff() { return activeUser() && userDoc().role in ['admin','teacher']; }
+    function admin() { return roleIs('admin'); }
+
+    match /users/{uid} {
+      allow read: if activeUser() && (request.auth.uid == uid || admin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'student'
+        && request.resource.data.active == true;
+      allow update, delete: if admin();
+    }
+
+    match /exams/{examId} {
+      allow read: if staff() || (roleIs('student') && resource.data.status == 'published');
+      allow create: if staff() && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if staff();
+      match /questions/{questionId} {
+        allow read: if staff() || (roleIs('student') &&
+          get(/databases/$(database)/documents/exams/$(examId)).data.status == 'published');
+        allow create, update, delete: if staff();
+      }
+    }
+
+    match /answerKeys/{questionId} {
+      allow read, write: if staff();
+    }
+
+    match /attempts/{attemptId} {
+      allow read: if staff() || (activeUser() && resource.data.studentId == request.auth.uid);
+      allow create: if roleIs('student') && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.status == 'in_progress';
+      allow update: if staff() || (activeUser() && resource.data.studentId == request.auth.uid
+        && resource.data.status == 'in_progress'
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.examId == resource.data.examId
+        && request.resource.data.status == 'submitted');
+      allow delete: if admin();
+
+      match /responses/{responseId} {
+        allow read: if staff() || (activeUser() &&
+          get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid);
+        allow create: if activeUser() && roleIs('student') &&
+          get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid &&
+          get(/databases/$(database)/documents/attempts/$(attemptId)).data.status == 'in_progress';
+        allow update, delete: if staff();
+      }
+    }
+  }
+}
