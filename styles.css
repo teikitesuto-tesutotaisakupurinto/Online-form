@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, "Noto Sans JP", "Yu Gothic UI", sans-serif;
+  color: #17243a;
+  background: #f5f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+.topbar {
+  height: 68px; padding: 0 clamp(20px, 5vw, 72px);
+  display: flex; align-items: center; justify-content: space-between;
+  background: #fff; border-bottom: 1px solid #e7ebf2;
+}
+.brand { display: inline-flex; align-items: center; gap: 12px; color: #17243a; text-decoration: none; font-weight: 700; letter-spacing: .01em; }
+.brand-mark {
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 9px; background: #174ea6; color: #fff; font-size: 17px; font-weight: 800;
+}
+.environment { color: #64748b; font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.page { width: min(980px, calc(100% - 40px)); margin: 0 auto; padding: 76px 0 60px; }
+.welcome { margin-bottom: 38px; }
+.eyebrow { margin: 0 0 14px; color: #2762b3; font-size: 11px; font-weight: 800; letter-spacing: .18em; }
+h1 { margin: 0; font-size: clamp(30px, 5vw, 44px); line-height: 1.35; letter-spacing: -.035em; }
+.lead { margin: 14px 0 0; color: #64748b; font-size: 15px; line-height: 1.8; }
+.portal-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.portal-card {
+  min-height: 190px; padding: 24px; display: flex; flex-direction: column;
+  border: 1px solid #e3e9f2; border-radius: 14px; background: #fff;
+  color: inherit; text-decoration: none; transition: border-color .18s, transform .18s, box-shadow .18s;
+}
+.portal-card:hover { border-color: #9bb9e6; transform: translateY(-2px); box-shadow: 0 10px 28px #173b6810; }
+.card-icon { color: #2762b3; font-size: 12px; font-weight: 800; letter-spacing: .1em; }
+.card-content { display: grid; gap: 9px; margin-top: 22px; }
+.card-content strong { font-size: 17px; }
+.card-content span { color: #64748b; font-size: 13px; line-height: 1.7; }
+.card-arrow { margin-top: auto; align-self: flex-end; color: #2762b3; font-size: 20px; }
+.notice { margin-top: 28px; padding: 15px 17px; display: flex; align-items: center; gap: 11px; border: 1px solid #e5eaf2; border-radius: 10px; background: #fff; }
+.notice p { margin: 0; color: #64748b; font-size: 12px; line-height: 1.6; }
+.notice-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #7b91ad; }
+footer { padding: 22px; border-top: 1px solid #e7ebf2; color: #8290a4; text-align: center; font-size: 11px; }
+@media (max-width: 700px) {
+  .page { padding-top: 52px; }
+  .portal-grid { grid-template-columns: 1fr; }
+  .portal-card { min-height: 150px; }
+  .card-content { margin-top: 14px; }
+}
