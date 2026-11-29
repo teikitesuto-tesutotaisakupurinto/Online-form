@@ -19,8 +19,15 @@
     state.user=user;
     try{
       const snap=await state.db.collection("users").doc(user.uid).get();
-      if(!snap.exists||snap.data().active===false){await state.auth.signOut();show("auth-screen");fail("利用者情報がありません。管理者にアカウント登録を依頼してください。");return}
-      state.profile=snap.data();
+      if(!snap.exists && user.providerData?.some(p=>p.providerId==="google.com")){
+        const profile={displayName:user.displayName||user.email||"Google利用者",email:user.email||"",role:"student",active:true,authProvider:"google.com",createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+        await state.db.collection("users").doc(user.uid).set(profile);
+        state.profile={...profile};
+      }else if(!snap.exists||snap.data().active===false){
+        await state.auth.signOut();show("auth-screen");fail("利用者情報がありません。管理者にアカウント登録を依頼してください。");return
+      }else{
+        state.profile=snap.data();
+      }
       if(!["admin","teacher","student"].includes(state.profile.role)){await state.auth.signOut();show("auth-screen");fail("アカウントの権限が設定されていません。");return}
       $("user-name").textContent=state.profile.displayName||user.email;$("user-role").textContent=roleLabels[state.profile.role];$("user-initial").textContent=(state.profile.displayName||user.email||"U").slice(0,1).toUpperCase();
       buildNav();show("app-shell");await navigate("dashboard");
@@ -104,6 +111,7 @@
     try{const s=await state.db.collection("users").orderBy("createdAt","desc").get();$("users").innerHTML='<div class="table-wrap"><table><thead><tr><th>表示名</th><th>権限</th><th>状態</th></tr></thead><tbody>'+s.docs.map(d=>{const u=d.data();return '<tr><td>'+esc(u.displayName)+'</td><td>'+esc(roleLabels[u.role]||u.role)+'</td><td>'+esc(u.active===false?"無効":"有効")+'</td></tr>'}).join("")+'</tbody></table></div>'}catch(e){$("users").textContent=e.message}
   }
   $("login-form").addEventListener("submit",async e=>{e.preventDefault();fail("");try{await state.auth.signInWithEmailAndPassword($("email").value.trim(),$("password").value)}catch(err){fail("ログインできませんでした。入力内容を確認してください。")}});
+  $("google-login").addEventListener("click",async()=>{fail("");try{const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await state.auth.signInWithPopup(provider)}catch(err){fail(err.code==="auth/popup-closed-by-user"?"Googleログインをキャンセルしました。":"Googleログインに失敗しました: "+err.message)}});
   $("logout-button").onclick=()=>state.auth.signOut();$("menu-toggle").onclick=()=>$("sidebar").classList.toggle("open");
   init().catch(e=>{show("auth-screen");fail("起動エラー: "+e.message)});
 })();
