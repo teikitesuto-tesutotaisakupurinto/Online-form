@@ -28,10 +28,14 @@ create table if not exists public.questions (
   prompt text not null,
   question_type text not null check (question_type in ('choice','text')),
   options jsonb not null default '[]'::jsonb,
-  correct_answer text not null,
   points numeric(8,2) not null check (points > 0),
   sort_order integer not null default 1,
   created_at timestamptz not null default now()
+);
+
+create table if not exists public.question_answer_keys (
+  question_id uuid primary key references public.questions(id) on delete cascade,
+  correct_answer text not null
 );
 
 create table if not exists public.attempts (
@@ -68,6 +72,7 @@ as $$ select coalesce(public.current_role() in ('admin','teacher'),false) $$;
 alter table public.profiles enable row level security;
 alter table public.exams enable row level security;
 alter table public.questions enable row level security;
+alter table public.question_answer_keys enable row level security;
 alter table public.attempts enable row level security;
 alter table public.responses enable row level security;
 
@@ -94,6 +99,9 @@ create policy "students read published questions" on public.questions for select
 drop policy if exists "staff manage questions" on public.questions;
 create policy "staff manage questions" on public.questions for all to authenticated using (public.is_staff()) with check (public.is_staff());
 
+drop policy if exists "staff manage answer keys" on public.question_answer_keys;
+create policy "staff manage answer keys" on public.question_answer_keys for all to authenticated using (public.is_staff()) with check (public.is_staff());
+
 drop policy if exists "student own attempts" on public.attempts;
 create policy "student own attempts" on public.attempts for select to authenticated using (student_id=auth.uid() or public.is_staff());
 drop policy if exists "student create own attempt" on public.attempts;
@@ -111,3 +119,51 @@ create policy "staff mark responses" on public.responses for update to authentic
 -- Create the first administrator in Supabase Auth, then run:
 -- update public.profiles set role='admin' where id='AUTH_USER_UUID';
 -- A profile trigger is recommended for automatically provisioning new users.
+
+
+-- Grading is performed in the database. Correct answers are never readable by student accounts.
+create or replace function public.finalize_attempt(p_attempt_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path=public
+as $$
+declare
+  v_student uuid;
+  v_status text;
+begin
+  select student_id,status into v_student,v_status
+  from public.attempts where id=p_attempt_id for update;
+
+  if v_student is null or v_student <> auth.uid() then
+    raise exception 'Attempt not found or access denied';
+  end if;
+  if v_status <> 'in_progress' then
+    raise exception 'Attempt is already submitted';
+  end if;
+
+  update public.responses r
+  set score = case
+        when q.question_type='choice' and r.answer_text = k.correct_answer then q.points
+        when q.question_type='choice' then 0
+        else null
+      end,
+      status = case when q.question_type='choice' then 'marked' else 'pending' end
+  from public.questions q
+  join public.question_answer_keys k on k.question_id=q.id
+  where r.attempt_id=p_attempt_id and r.question_id=q.id;
+
+  update public.attempts a
+  set status='submitted',
+      submitted_at=now(),
+      auto_score=coalesce((select sum(r.score) from public.responses r where r.attempt_id=p_attempt_id and r.status='marked'),0),
+      grading_status=case when exists(
+        select 1 from public.responses r join public.questions q on q.id=r.question_id
+        where r.attempt_id=p_attempt_id and q.question_type='text'
+      ) then 'pending' else 'graded' end
+  where a.id=p_attempt_id;
+end;
+$$;
+
+revoke all on function public.finalize_attempt(uuid) from public;
+grant execute on function public.finalize_attempt(uuid) to authenticated;
