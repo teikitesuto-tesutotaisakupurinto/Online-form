@@ -227,15 +227,34 @@
         const missing=questions.some((q,i)=>q.required!==false&&(Array.isArray(answers[i])?!answers[i].length:answers[i]===""));
         if(missing)return toast("必須項目に回答してください。");
         const submit=$("survey-answer").querySelector('button[type="submit"]');submit.disabled=true;submit.textContent="送信中…";
-        try{await state.db.collection("surveyResponses").doc(priorId).create({surveyId:id,studentId:state.user.uid,answers,submittedAt:firebase.firestore.FieldValue.serverTimestamp(),schemaVersion:v.schemaVersion||1});toast("回答を送信しました");navigate("surveys")}
+        try{await state.db.collection("surveyResponses").doc(priorId).set({surveyId:id,studentId:state.user.uid,answers,submittedAt:firebase.firestore.FieldValue.serverTimestamp(),schemaVersion:v.schemaVersion||1});toast("回答を送信しました");navigate("surveys")}
         catch(err){submit.disabled=false;submit.textContent="回答を送信";toast("送信失敗: "+err.message)}
       };
     }catch(e){toast("フォームを開けません: "+e.message)}
   }
   async function surveyResultsPage(selectedId){
     if(!["admin","teacher"].includes(state.profile.role))return;
-    $("view").innerHTML='<div class="page-heading"><div><h1>アンケート集計</h1><p>回答数・選択肢別人数と割合・自由記述を確認できます。</p></div></div><div id="survey-results" class="panel">読み込み中…</div>';
-    try{let d;if(selectedId)d=await state.db.collection("surveys").doc(selectedId).get();else{const ss=await state.db.collection("surveys").orderBy("createdAt","desc").limit(1).get();if(ss.empty){$("survey-results").textContent="アンケートはありません。";return}d=ss.docs[0]}if(!d.exists)return;const v=d.data();$("survey-results").innerHTML='<h2>'+esc(v.title)+'</h2><p id="survey-response-count">集計中…</p>'+v.questions.map((q,i)=>'<section class="survey-result-question"><h3>'+(i+1)+'. '+esc(q.text)+'</h3><div id="survey-result-'+i+'"></div></section>').join("");const rs=await state.db.collection("surveyResponses").where("surveyId","==",d.id).get();$("survey-response-count").textContent="回答数："+rs.size+"件";v.questions.forEach((q,i)=>{const vals=rs.docs.map(x=>(x.data().answers||[])[i]).filter(x=>x!==undefined&&x!==null&&x!=="");const box=$("survey-result-"+i);if(q.type==="text"){box.innerHTML=vals.length?'<ul>'+vals.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'<p>回答はありません。</p>'}else{box.innerHTML=(q.options||[]).map(o=>{const n=vals.reduce((sum,x)=>sum+(Array.isArray(x)?(x.includes(o)?1:0):(x===o?1:0)),0),pct=vals.length?Math.round(n/vals.length*100):0;return '<div class="survey-bar-row"><div><span>'+esc(o)+'</span><b>'+n+'人（'+pct+'%）</b></div><div class="survey-bar"><span style="width:'+pct+'%"></span></div></div>'}).join("")+'<small>有効回答 '+vals.length+'件</small>'}})}catch(e){$("survey-results").textContent="集計に失敗しました: "+e.message}
+    $("view").innerHTML='<div class="page-heading"><div><h1>フォーム集計</h1><p>回答数、設問別の集計、自由記述、CSV出力を確認できます。</p></div><button id="responses-csv" class="secondary-button" disabled>CSVを書き出す</button></div><div id="survey-results" class="panel">読み込み中…</div>';
+    try{
+      let d;if(selectedId)d=await state.db.collection("surveys").doc(selectedId).get();else{const ss=await state.db.collection("surveys").orderBy("createdAt","desc").limit(1).get();if(ss.empty){$("survey-results").textContent="フォームはありません。";return}d=ss.docs[0]}
+      if(!d.exists)return;const v=d.data(),rs=await state.db.collection("surveyResponses").where("surveyId","==",d.id).get(),responses=rs.docs.map(x=>x.data()),questions=v.questions||[];
+      $("survey-results").innerHTML='<h2>'+esc(v.title)+'</h2><p>回答数：'+responses.length+'件</p>'+questions.map((q,i)=>'<section class="survey-result-question"><h3>'+(i+1)+'. '+esc(q.text)+'</h3><div id="survey-result-'+i+'"></div></section>').join("");
+      questions.forEach((q,i)=>{
+        const vals=responses.map(x=>(x.answers||[])[i]).filter(x=>x!==undefined&&x!==null&&x!==""&&(!Array.isArray(x)||x.length));
+        const box=$("survey-result-"+i);
+        if(["text","paragraph"].includes(q.type)){box.innerHTML=vals.length?'<ul>'+vals.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'<p>回答はありません。</p>';return}
+        const opts=["single","multiple","dropdown"].includes(q.type)?(q.options||[]):[...new Set(vals.flatMap(x=>Array.isArray(x)?x:[String(x)]))].sort((a,b)=>String(a).localeCompare(String(b),"ja"));
+        box.innerHTML=opts.map(o=>{const n=vals.reduce((sum,x)=>sum+(Array.isArray(x)?(x.includes(o)?1:0):(String(x)===String(o)?1:0)),0),pct=vals.length?Math.round(n/vals.length*100):0;return '<div class="survey-bar-row"><div><span>'+esc(o)+'</span><b>'+n+'件（'+pct+'%）</b></div><div class="survey-bar"><span style="width:'+pct+'%"></span></div></div>'}).join("")+'<small>有効回答 '+vals.length+'件</small>';
+        if(["rating","scale","number"].includes(q.type)&&vals.length){const nums=vals.map(Number).filter(Number.isFinite);if(nums.length)box.innerHTML+='<p>平均：<strong>'+(nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(2)+'</strong> / 最大：'+Math.max(...nums)+' / 最小：'+Math.min(...nums)+'</p>'}
+      });
+      const csvCell=x=>'"'+String(x??"").replace(/"/g,'""')+'"';
+      $("responses-csv").disabled=false;
+      $("responses-csv").onclick=()=>{
+        const rows=[["回答者ID","送信日時",...questions.map((q,i)=>"Q"+(i+1)+" "+q.text)]];
+        responses.forEach(x=>rows.push([x.studentId||"",x.submittedAt?.toDate?.()?.toISOString?.()||"",...questions.map((q,i)=>{const val=(x.answers||[])[i];return Array.isArray(val)?val.join(" / "):val??""})]));
+        const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n"),blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(v.title||"form-responses").replace(/[\\/:*?"<>|]/g,"_")+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+      };
+    }catch(e){$("survey-results").textContent="集計に失敗しました: "+e.message}
   }
   async function passwordPage(){
     const hasPassword=state.user.providerData?.some(p=>p.providerId==="password");
