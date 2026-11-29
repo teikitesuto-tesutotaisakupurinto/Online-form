@@ -110,7 +110,9 @@ service cloud.firestore {
     match /surveyResponses/{responseId} {
       allow read: if staff() || (activeUser() && resource.data.studentId == request.auth.uid);
       allow create: if roleIs('student')
+        && responseId == request.resource.data.surveyId + '_' + request.auth.uid
         && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['surveyId', 'studentId', 'answers', 'submittedAt', 'schemaVersion'])
         && exists(/databases/$(database)/documents/surveys/$(request.resource.data.surveyId))
         && get(/databases/$(database)/documents/surveys/$(request.resource.data.surveyId)).data.status == 'published';
       allow update, delete: if false;
