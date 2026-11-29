@@ -105,7 +105,11 @@ service cloud.firestore {
     match /surveys/{surveyId} {
       allow read: if staff() || (roleIs('student') && resource.data.status == 'published');
       allow create: if staff() && request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if staff();
+      allow update: if staff()
+        && resource.data.status == 'draft'
+        && request.resource.data.status == 'published'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if staff() && resource.data.status == 'draft';
     }
     match /surveyResponses/{responseId} {
       allow read: if staff() || (activeUser() && resource.data.studentId == request.auth.uid);
