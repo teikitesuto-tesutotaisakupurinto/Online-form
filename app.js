@@ -26,10 +26,14 @@
       await state.db.runTransaction(async tx=>{
         const bootstrapSnap=await tx.get(bootstrapRef);
         const userSnap=await tx.get(ref);
-        const isFirst=!bootstrapSnap.exists;
-        if(isFirst){
-          // 最初に利用登録したアカウントを初期管理者として確定する。
-          tx.set(bootstrapRef,{adminUid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        const designatedAdmin = String(user.email||"").trim().toLowerCase()==="424990yamashitayui.eishinkan@gmail.com";
+        if(designatedAdmin){
+          // 指定された初回登録者を初期管理者として固定する。
+          if(bootstrapSnap.exists && bootstrapSnap.data().adminUid!==user.uid){
+            tx.update(bootstrapRef,{adminUid:user.uid,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+          }else if(!bootstrapSnap.exists){
+            tx.set(bootstrapRef,{adminUid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+          }
           if(userSnap.exists){
             tx.update(ref,{role:"admin",active:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
           }else{
