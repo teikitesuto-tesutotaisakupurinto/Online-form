@@ -3,8 +3,8 @@
   const $=id=>document.getElementById(id);
   const state={auth:null,db:null,user:null,profile:null,exams:[],exam:null,questions:[],answers:{},timer:null,remaining:0,pendingDisplayName:""};
   const roleLabels={admin:"管理者",teacher:"先生",student:"受験者"};
-  const nav={admin:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["surveys","アンケート管理"],["surveyCreate","アンケート作成"],["surveyResults","アンケート集計"],["users","利用者管理"],["password","パスワード変更"]],teacher:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["results","受験結果"],["surveys","アンケート管理"],["surveyCreate","アンケート作成"],["surveyResults","アンケート集計"],["password","パスワード変更"]],student:[["dashboard","ダッシュボード"],["exams","受験できる試験"],["history","受験履歴"],["surveys","アンケート回答"],["password","パスワード変更"]]};
-  const paths={dashboard:"/dashboard",exams:"/exams",create:"/exams/create",users:"/users",results:"/results",history:"/history",surveys:"/surveys",surveyCreate:"/surveys/create",surveyResults:"/surveys/results",password:"/settings/password"};
+  const nav={admin:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["tasks","課題・宿題"],["surveys","フォーム管理"],["surveyCreate","アンケート作成"],["surveyResults","アンケート集計"],["users","利用者管理"],["password","パスワード変更"]],teacher:[["dashboard","ダッシュボード"],["exams","試験管理"],["create","試験を作成"],["results","受験結果"],["surveys","アンケート管理"],["surveyCreate","アンケート作成"],["surveyResults","アンケート集計"],["password","パスワード変更"]],student:[["dashboard","ダッシュボード"],["exams","受験できる試験"],["history","受験履歴"],["tasks","課題・宿題"],["surveys","フォーム回答"],["password","パスワード変更"]]};
+  const paths={dashboard:"/dashboard",exams:"/exams",create:"/exams/create",tasks:"/tasks",users:"/users",results:"/results",history:"/history",surveys:"/surveys",surveyCreate:"/surveys/create",surveyResults:"/surveys/results",password:"/settings/password"};
   const pathToPage=Object.fromEntries(Object.entries(paths).map(([k,v])=>[v,k]));
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const show=id=>["loading","auth-screen","app-shell"].forEach(x=>$(x).classList.toggle("hidden",x!==id));
@@ -86,7 +86,7 @@
     const path=paths[p]||paths.dashboard;
     if(push)setPath(path);
     $("page-title").textContent=pageTitle(p);$("navigation").querySelectorAll("button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));$("sidebar").classList.remove("open");
-    if(p==="dashboard")return dashboard();if(p==="exams")return examsPage();if(p==="create")return createPage();if(p==="users")return usersPage();if(p==="results")return resultsPage();if(p==="history")return historyPage();if(p==="surveys")return surveysPage();if(p==="surveyCreate")return surveyCreatePage();if(p==="surveyResults")return surveyResultsPage();if(p==="password")return passwordPage();
+    if(p==="dashboard")return dashboard();if(p==="exams")return examsPage();if(p==="create")return createPage();if(p==="tasks")return tasksPage();if(p==="users")return usersPage();if(p==="results")return resultsPage();if(p==="history")return historyPage();if(p==="surveys")return surveysPage();if(p==="surveyCreate")return surveyCreatePage();if(p==="surveyResults")return surveyResultsPage();if(p==="password")return passwordPage();
   }
   async function getExams(){
     let q=state.db.collection("exams").orderBy("createdAt","desc");
@@ -255,6 +255,41 @@
         const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n"),blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(v.title||"form-responses").replace(/[\\/:*?"<>|]/g,"_")+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
       };
     }catch(e){$("survey-results").textContent="集計に失敗しました: "+e.message}
+  }
+  async function tasksPage(){
+    const staff=["admin","teacher"].includes(state.profile.role);
+    $("view").innerHTML='<div class="page-heading"><div><h1>課題・宿題</h1><p>'+(staff?'課題の配信と提出状況を管理します。':'配信された課題と提出状況を確認します。')+'</p></div>'+(staff?'<button id="task-new" class="primary-button">課題を作成</button>':'')+'</div><div id="task-list" class="list"><div class="empty-state">読み込み中…</div></div>';
+    $("task-new")?.addEventListener("click",()=>createTaskPage());
+    try{
+      const q=staff?state.db.collection("tasks").orderBy("createdAt","desc"):state.db.collection("tasks").where("status","==","published");
+      const snap=await q.get(),docs=snap.docs;
+      $("task-list").innerHTML=docs.length?docs.map(d=>{const v=d.data();return '<article class="exam-card"><div><h3>'+esc(v.title)+'</h3><p>'+esc(v.description||"")+' / 期限：'+esc(v.dueAt?.toDate?.()?.toLocaleString?.("ja-JP")||"指定なし")+'</p></div><button class="secondary-button" data-task="'+d.id+'">'+(staff?"提出状況":"課題を開く")+'</button></article>'}).join(""):'<div class="panel empty-state">課題はありません。</div>';
+      $("task-list").querySelectorAll("[data-task]").forEach(b=>b.onclick=()=>openTask(b.dataset.task));
+    }catch(e){$("task-list").textContent="課題の取得に失敗しました: "+e.message}
+  }
+  function createTaskPage(){
+    if(!["admin","teacher"].includes(state.profile.role))return;
+    $("view").innerHTML='<div class="page-heading"><div><h1>課題を作成</h1><p>課題を作成して生徒に配信します。</p></div></div><section class="panel"><form id="task-form" class="form-stack"><label class="field">課題名<input name="title" maxlength="120" required></label><label class="field">説明・指示<textarea name="description" rows="6" required></textarea></label><label class="field">提出期限<input name="due" type="datetime-local"></label><div class="form-actions"><button type="button" id="task-cancel" class="secondary-button">戻る</button><button class="primary-button">課題を配信</button></div></form></section>';
+    $("task-cancel").onclick=()=>tasksPage();
+    $("task-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),title=String(f.get("title")).trim(),description=String(f.get("description")).trim();if(!title||!description)return;const btn=e.currentTarget.querySelector('button[type="submit"]');btn.disabled=true;btn.textContent="配信中…";try{await state.db.collection("tasks").add({title,description,dueAt:f.get("due")?firebase.firestore.Timestamp.fromDate(new Date(f.get("due"))):null,status:"published",createdBy:state.user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});toast("課題を配信しました");tasksPage()}catch(err){btn.disabled=false;btn.textContent="課題を配信";toast("配信失敗: "+err.message)}};
+  }
+  async function openTask(id){
+    try{
+      const ref=state.db.collection("tasks").doc(id),snap=await ref.get();if(!snap.exists)return toast("課題が見つかりません。");
+      const task=snap.data(),staff=["admin","teacher"].includes(state.profile.role);
+      if(!staff&&task.status!=="published")return toast("この課題は公開されていません。");
+      if(staff){
+        const subs=await state.db.collection("taskSubmissions").where("taskId","==",id).get();
+        const rows=await Promise.all(subs.docs.map(async d=>{const v=d.data(),u=await state.db.collection("users").doc(v.studentId).get();return '<tr><td>'+esc(u.data()?.displayName||v.studentId)+'</td><td>'+esc(v.status==="reviewed"?"確認済み":"提出済み")+'</td><td>'+esc(v.answer||"")+'</td><td><input class="task-score" type="number" min="0" max="100" value="'+esc(v.score??"")+'" placeholder="点数"></td><td><input class="task-comment" value="'+esc(v.teacherComment||"")+'" placeholder="コメント"></td><td><button class="secondary-button task-review" data-id="'+d.id+'">保存</button></td></tr>'}));
+        $("view").innerHTML='<div class="page-heading"><div><h1>'+esc(task.title)+'</h1><p>'+esc(task.description||"")+'</p></div><button id="task-back" class="secondary-button">一覧へ戻る</button></div><section class="panel"><h2>提出状況（'+subs.size+'件）</h2><div class="table-wrap"><table><thead><tr><th>生徒</th><th>状態</th><th>回答</th><th>点数</th><th>先生のコメント</th><th>操作</th></tr></thead><tbody>'+rows.join("")+'</tbody></table></div></section>';
+        $("task-back").onclick=()=>tasksPage();
+        $("view").querySelectorAll(".task-review").forEach(b=>b.onclick=async()=>{const row=b.closest("tr");b.disabled=true;try{await state.db.collection("taskSubmissions").doc(b.dataset.id).update({score:row.querySelector(".task-score").value===""?null:Number(row.querySelector(".task-score").value),teacherComment:row.querySelector(".task-comment").value.trim(),status:"reviewed",reviewedAt:firebase.firestore.FieldValue.serverTimestamp(),reviewedBy:state.user.uid});b.textContent="保存済み";toast("確認結果を保存しました")}catch(e){b.disabled=false;toast("保存失敗: "+e.message)}});
+      }else{
+        const sid=id+"_"+state.user.uid,sub=await state.db.collection("taskSubmissions").doc(sid).get(),v=sub.exists?sub.data():{};
+        $("view").innerHTML='<div class="page-heading"><div><h1>'+esc(task.title)+'</h1><p>提出期限：'+esc(task.dueAt?.toDate?.()?.toLocaleString?.("ja-JP")||"指定なし")+'</p></div></div><section class="panel"><p style="white-space:pre-wrap;line-height:1.8">'+esc(task.description||"")+'</p></section><form id="task-submit" class="panel form-stack"><label class="field">回答・提出内容<textarea name="answer" rows="8" required placeholder="ここに回答を入力">'+esc(v.answer||"")+'</textarea></label><p class="muted">'+(v.status==="reviewed"?"先生が確認済みです。再提出すると確認状態が戻ります。":v.status==="submitted"?"提出済みです。期限前であれば内容を更新できます。":"未提出です。")+'</p><div class="form-actions"><button class="primary-button">'+(v.status?"提出内容を更新":"提出する")+'</button></div></form>'+(v.teacherComment?'<section class="panel"><h2>先生からのコメント</h2><p>'+esc(v.teacherComment)+'</p>'+(v.score!==null&&v.score!==undefined?'<strong>評価：'+esc(v.score)+'点</strong>':'')+'</section>':'');
+        $("task-submit").onsubmit=async e=>{e.preventDefault();const answer=new FormData(e.currentTarget).get("answer").trim();if(!answer)return;const btn=e.currentTarget.querySelector("button");btn.disabled=true;btn.textContent="提出中…";try{await state.db.collection("taskSubmissions").doc(sid).set({taskId:id,studentId:state.user.uid,answer,status:"submitted",submittedAt:firebase.firestore.FieldValue.serverTimestamp(),score:null,teacherComment:""});toast("課題を提出しました");tasksPage()}catch(err){btn.disabled=false;btn.textContent="提出する";toast("提出失敗: "+err.message)}};
+      }
+    }catch(e){toast("課題を開けません: "+e.message)}
   }
   async function passwordPage(){
     const hasPassword=state.user.providerData?.some(p=>p.providerId==="password");
