@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174ea6">
+  <meta name="description" content="オンライン試験システム">
+  <title>オンライン試験システム</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="オンライン試験システム ホーム">
+      <span class="brand-mark">O</span>
+      <span>オンライン試験システム</span>
+    </a>
+    <span class="environment">PORTAL</span>
+  </header>
+
+  <main class="page">
+    <section class="welcome">
+      <p class="eyebrow">ONLINE EXAMINATION</p>
+      <h1>試験を、もっとスムーズに。</h1>
+      <p class="lead">試験の作成・受験・結果確認をひとつの場所で管理します。</p>
+    </section>
+
+    <section class="portal-grid" aria-label="メニュー">
+      <a class="portal-card" href="#examine">
+        <span class="card-icon" aria-hidden="true">01</span>
+        <span class="card-content">
+          <strong>試験を受ける</strong>
+          <span>試験コードを使って受験画面へ進みます。</span>
+        </span>
+        <span class="card-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="portal-card" href="#create">
+        <span class="card-icon" aria-hidden="true">02</span>
+        <span class="card-content">
+          <strong>試験を作成する</strong>
+          <span>問題や制限時間などを設定します。</span>
+        </span>
+        <span class="card-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="portal-card" href="#manage">
+        <span class="card-icon" aria-hidden="true">03</span>
+        <span class="card-content">
+          <strong>試験・結果を管理する</strong>
+          <span>実施状況や採点結果を確認します。</span>
+        </span>
+        <span class="card-arrow" aria-hidden="true">→</span>
+      </a>
+    </section>
+
+    <section class="notice" aria-live="polite">
+      <span class="notice-dot"></span>
+      <p id="notice-message">システムの初期画面です。各機能は順次実装します。</p>
+    </section>
+  </main>
+
+  <footer>オンライン試験システム</footer>
+</body>
+</html>
