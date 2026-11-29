@@ -47,6 +47,7 @@
     const path=location.pathname.replace(/\/+$/,"")||"/";
     const mode=path==="/signup"?"signup":path==="/forgot-password"?"reset":"login";
     $("login-form").classList.toggle("hidden",mode!=="login");
+    $("login-links").classList.toggle("hidden",mode!=="login");
     $("signup-form").classList.toggle("hidden",mode!=="signup");
     $("reset-form").classList.toggle("hidden",mode!=="reset");
     $("auth-title").textContent=mode==="signup"?"新規アカウント登録":mode==="reset"?"パスワード再設定":"ログイン";
@@ -63,7 +64,7 @@
       if(id)return openExam(id,false);
     }
     const page=pathToPage[path]||"dashboard";
-    if(!nav[state.profile.role].some(x=>x[0]===page)){setPath(paths.dashboard);return navigate("dashboard",false)}
+    if(path==="/"||!pathToPage[path]||!nav[state.profile.role].some(x=>x[0]===page)){setPath(paths.dashboard);return navigate("dashboard",false)}
     return navigate(page,false);
   }
   async function navigate(p,push=true){
