@@ -10,7 +10,9 @@ service cloud.firestore {
     }
 
     function activeUser() {
-      return signedIn() && userDoc().active != false;
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().active != false;
     }
 
     function roleIs(role) {
@@ -26,7 +28,9 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if activeUser() && (request.auth.uid == uid || admin());
+      // 本人は自分のプロフィールを直接取得できる。管理者は全利用者を取得できる。
+      // ここで activeUser() を使うと自分の users ドキュメントを読む判定が循環する。
+      allow read: if signedIn() && (request.auth.uid == uid || admin());
 
       // Googleログイン等で本人が初回登録できるのは受験者権限のみ。
       // 管理者は既存利用者の権限情報を登録できる。
