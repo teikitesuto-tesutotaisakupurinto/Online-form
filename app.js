@@ -143,7 +143,7 @@
   }
   async function historyPage(){
     $("view").innerHTML='<div class="page-heading"><div><h1>受験履歴</h1><p>これまでに提出した試験</p></div></div><div id="history" class="list"><div class="empty-state">読み込み中…</div></div>';
-    try{const s=await state.db.collection("attempts").where("studentId","==",state.user.uid).orderBy("createdAt","desc").get();const items=await Promise.all(s.docs.map(async d=>{const a=d.data(),ex=await state.db.collection("exams").doc(a.examId).get();return '<article class="exam-card"><div><h3>'+esc(ex.data()?.title||"試験")+'</h3><p>'+esc(a.status==="submitted"?"提出済み":"受験中")+'</p></div><span class="pill">'+esc(a.status)+'</span></article>'}));$("history").innerHTML=items.join("")||'<div class="panel empty-state">受験履歴はありません。</div>'}catch(e){$("history").textContent=e.message}
+    try{const s=await state.db.collection("attempts").where("studentId","==",state.user.uid).get();const sortedDocs=s.docs.sort((a,b)=>{const av=a.data().createdAt?.toMillis?.()||0,bv=b.data().createdAt?.toMillis?.()||0;return bv-av});const items=await Promise.all(sortedDocs.map(async d=>{const a=d.data(),ex=await state.db.collection("exams").doc(a.examId).get();return '<article class="exam-card"><div><h3>'+esc(ex.data()?.title||"試験")+'</h3><p>'+esc(a.status==="submitted"?"提出済み":"受験中")+'</p></div><span class="pill">'+esc(a.status)+'</span></article>'}));$("history").innerHTML=items.join("")||'<div class="panel empty-state">受験履歴はありません。</div>'}catch(e){$("history").textContent=e.message}
   }
   async function resultsPage(){
     $("view").innerHTML='<div class="page-heading"><div><h1>受験結果</h1><p>提出された答案の確認</p></div></div><div id="results" class="list"><div class="empty-state">読み込み中…</div></div>';
