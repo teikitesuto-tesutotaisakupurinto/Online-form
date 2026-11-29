@@ -1,63 +1,42 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#174ea6">
-  <meta name="description" content="オンライン試験システム">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123f83">
   <title>オンライン試験システム</title>
   <link rel="stylesheet" href="./styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="オンライン試験システム ホーム">
-      <span class="brand-mark">O</span>
-      <span>オンライン試験システム</span>
-    </a>
-    <span class="environment">PORTAL</span>
-  </header>
-
-  <main class="page">
-    <section class="welcome">
-      <p class="eyebrow">ONLINE EXAMINATION</p>
-      <h1>試験を、もっとスムーズに。</h1>
-      <p class="lead">試験の作成・受験・結果確認をひとつの場所で管理します。</p>
-    </section>
-
-    <section class="portal-grid" aria-label="メニュー">
-      <a class="portal-card" href="#examine">
-        <span class="card-icon" aria-hidden="true">01</span>
-        <span class="card-content">
-          <strong>試験を受ける</strong>
-          <span>試験コードを使って受験画面へ進みます。</span>
-        </span>
-        <span class="card-arrow" aria-hidden="true">→</span>
-      </a>
-      <a class="portal-card" href="#create">
-        <span class="card-icon" aria-hidden="true">02</span>
-        <span class="card-content">
-          <strong>試験を作成する</strong>
-          <span>問題や制限時間などを設定します。</span>
-        </span>
-        <span class="card-arrow" aria-hidden="true">→</span>
-      </a>
-      <a class="portal-card" href="#manage">
-        <span class="card-icon" aria-hidden="true">03</span>
-        <span class="card-content">
-          <strong>試験・結果を管理する</strong>
-          <span>実施状況や採点結果を確認します。</span>
-        </span>
-        <span class="card-arrow" aria-hidden="true">→</span>
-      </a>
-    </section>
-
-    <section class="notice" aria-live="polite">
-      <span class="notice-dot"></span>
-      <p id="notice-message">システムの初期画面です。各機能は順次実装します。</p>
-    </section>
-  </main>
-
-  <footer>オンライン試験システム</footer>
+  <div id="loading" class="loading-screen"><div class="spinner"></div><p>システムを起動しています</p></div>
+  <section id="auth-screen" class="auth-screen hidden">
+    <div class="auth-panel">
+      <div class="brand-mark large">O</div><p class="eyebrow">ONLINE EXAMINATION</p>
+      <h1>オンライン試験システム</h1><p class="muted">アカウントでログインしてください。</p>
+      <form id="login-form" class="form-stack">
+        <label>メールアドレス<input id="email" type="email" autocomplete="username" required></label>
+        <label>パスワード<input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary-button" type="submit">ログイン</button>
+      </form>
+      <p id="auth-error" class="error-message" role="alert"></p>
+      <p class="small-note">アカウントの新規登録は管理者が行います。</p>
+    </div>
+  </section>
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <a class="brand sidebar-brand" href="#"><span class="brand-mark">O</span><span>オンライン試験</span></a>
+      <div class="side-user"><span class="avatar" id="user-initial">U</span><div><strong id="user-name">ユーザー</strong><small id="user-role">利用者</small></div></div>
+      <nav id="navigation" class="navigation"></nav>
+      <button id="logout-button" class="logout-button">ログアウト</button>
+    </aside>
+    <div class="main-area">
+      <header class="app-header"><button id="menu-toggle" class="menu-toggle" aria-label="メニューを開閉">☰</button><div><span class="header-label">ONLINE EXAMINATION</span><strong id="page-title">ダッシュボード</strong></div></header>
+      <main id="view" class="view" tabindex="-1"></main>
+      <footer class="app-footer">オンライン試験システム</footer>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
 </body>
 </html>
