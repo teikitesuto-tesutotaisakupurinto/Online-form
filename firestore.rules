@@ -1,28 +1,60 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function activeUser() { return signedIn() && userDoc().active != false; }
-    function roleIs(r) { return activeUser() && userDoc().role == r; }
-    function staff() { return activeUser() && userDoc().role in ['admin','teacher']; }
-    function admin() { return roleIs('admin'); }
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function activeUser() {
+      return signedIn() && userDoc().active != false;
+    }
+
+    function roleIs(role) {
+      return activeUser() && userDoc().role == role;
+    }
+
+    function staff() {
+      return activeUser() && userDoc().role in ['admin', 'teacher'];
+    }
+
+    function admin() {
+      return roleIs('admin');
+    }
 
     match /users/{uid} {
       allow read: if activeUser() && (request.auth.uid == uid || admin());
-      allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.role == 'student'
-        && request.resource.data.active == true;
-      allow update, delete: if admin();
+
+      // Googleログイン等で本人が初回登録できるのは受験者権限のみ。
+      // 管理者は既存利用者の権限情報を登録できる。
+      allow create: if
+        (signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.role == 'student'
+          && request.resource.data.active == true)
+        || (admin()
+          && request.resource.data.role in ['admin', 'teacher', 'student']);
+
+      // 権限・利用停止の変更は管理者だけ。
+      allow update: if admin()
+        && request.resource.data.role in ['admin', 'teacher', 'student']
+        && request.resource.data.active is bool;
+
+      allow delete: if admin() && uid != request.auth.uid;
     }
 
     match /exams/{examId} {
       allow read: if staff() || (roleIs('student') && resource.data.status == 'published');
       allow create: if staff() && request.resource.data.createdBy == request.auth.uid;
       allow update, delete: if staff();
+
       match /questions/{questionId} {
-        allow read: if staff() || (roleIs('student') &&
-          get(/databases/$(database)/documents/exams/$(examId)).data.status == 'published');
+        allow read: if staff() ||
+          (roleIs('student') &&
+            get(/databases/$(database)/documents/exams/$(examId)).data.status == 'published');
         allow create, update, delete: if staff();
       }
     }
@@ -32,23 +64,34 @@ service cloud.firestore {
     }
 
     match /attempts/{attemptId} {
-      allow read: if staff() || (activeUser() && resource.data.studentId == request.auth.uid);
-      allow create: if roleIs('student') && request.resource.data.studentId == request.auth.uid
+      allow read: if staff() ||
+        (activeUser() && resource.data.studentId == request.auth.uid);
+
+      allow create: if roleIs('student')
+        && request.resource.data.studentId == request.auth.uid
         && request.resource.data.status == 'in_progress';
-      allow update: if staff() || (activeUser() && resource.data.studentId == request.auth.uid
-        && resource.data.status == 'in_progress'
-        && request.resource.data.studentId == resource.data.studentId
-        && request.resource.data.examId == resource.data.examId
-        && request.resource.data.status == 'submitted'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','submittedAt','autoSubmitted']));
+
+      allow update: if staff() ||
+        (activeUser()
+          && resource.data.studentId == request.auth.uid
+          && resource.data.status == 'in_progress'
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.examId == resource.data.examId
+          && request.resource.data.status == 'submitted'
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'submittedAt', 'autoSubmitted']));
+
       allow delete: if admin();
 
       match /responses/{responseId} {
-        allow read: if staff() || (activeUser() &&
-          get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid);
-        allow create: if activeUser() && roleIs('student') &&
-          get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid &&
-          get(/databases/$(database)/documents/attempts/$(attemptId)).data.status == 'in_progress';
+        allow read: if staff() ||
+          (activeUser() &&
+            get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid);
+
+        allow create: if roleIs('student')
+          && get(/databases/$(database)/documents/attempts/$(attemptId)).data.studentId == request.auth.uid
+          && get(/databases/$(database)/documents/attempts/$(attemptId)).data.status == 'in_progress';
+
         allow update, delete: if staff();
       }
     }
