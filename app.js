@@ -22,15 +22,26 @@
     state.user=user;
     try{
       const ref=state.db.collection("users").doc(user.uid);
+      const bootstrapRef=state.db.collection("system").doc("bootstrap");
+      await state.db.runTransaction(async tx=>{
+        const bootstrapSnap=await tx.get(bootstrapRef);
+        const userSnap=await tx.get(ref);
+        const isFirst=!bootstrapSnap.exists;
+        if(isFirst){
+          // 最初に利用登録したアカウントを初期管理者として確定する。
+          tx.set(bootstrapRef,{adminUid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+          if(userSnap.exists){
+            tx.update(ref,{role:"admin",active:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+          }else{
+            tx.set(ref,{displayName:state.pendingDisplayName||user.displayName||user.email||"利用者",email:user.email||"",role:"admin",active:true,authProvider:user.providerData?.map(p=>p.providerId).join(",")||"unknown",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+          }
+        }else if(!userSnap.exists){
+          tx.set(ref,{displayName:state.pendingDisplayName||user.displayName||user.email||"利用者",email:user.email||"",role:"student",active:true,authProvider:user.providerData?.map(p=>p.providerId).join(",")||"unknown",createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        }
+      });
       const snap=await ref.get();
-      if(!snap.exists){
-        const profile={displayName:state.pendingDisplayName||user.displayName||user.email||"利用者",email:user.email||"",role:"student",active:true,authProvider:user.providerData?.map(p=>p.providerId).join(",")||"unknown",createdAt:firebase.firestore.FieldValue.serverTimestamp()};
-        await ref.set(profile);
-        state.profile={...profile};
-        state.pendingDisplayName="";
-      }else{
-        state.profile=snap.data();
-      }
+      state.profile=snap.data();
+      state.pendingDisplayName="";
       if(state.profile.active===false){await state.auth.signOut();show("auth-screen");fail("このアカウントは利用停止中です。管理者にお問い合わせください。");return}
       if(!["admin","teacher","student"].includes(state.profile.role)){await state.auth.signOut();show("auth-screen");fail("アカウントの権限が設定されていません。");return}
       $("user-name").textContent=state.profile.displayName||user.email;$("user-role").textContent=roleLabels[state.profile.role];$("user-initial").textContent=(state.profile.displayName||user.email||"U").slice(0,1).toUpperCase();
