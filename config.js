@@ -1,10 +1,10 @@
 // Firebase Web App configuration (Firebase Console > Project settings > Your apps).
 // This is public client configuration. Never place service-account credentials here.
 window.FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBw0ya2a3ORWwOVhy0u63p7xbAQFOlpP44",
+  authDomain: "virtual-campus-34a41.firebaseapp.com",
+  projectId: "virtual-campus-34a41",
+  storageBucket: "virtual-campus-34a41.firebasestorage.app",
+  messagingSenderId: "16594414522",
+  appId: "1:16594414522:web:591c2c6ce733131b51cb83"
 };
