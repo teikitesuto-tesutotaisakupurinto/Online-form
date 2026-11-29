@@ -69,7 +69,7 @@
   async function openExam(id){
     const {data:exam,error}=await state.client.from("exams").select("*").eq("id",id).single();if(error)return toast(error.message);
     if(state.profile.role==="student")return takeExam(exam);
-    const {data:questions}=await state.client.from("questions").select("*").eq("exam_id",id).order("sort_order");
+    const {data:questions}=await state.client.from("questions").select("id,exam_id,prompt,question_type,options,points,sort_order").eq("exam_id",id).order("sort_order");
     $("view").innerHTML='<div class="page-heading"><div><h1>'+esc(exam.title)+'</h1><p>試験コード：'+esc(exam.access_code)+' / 状態：'+esc(exam.status)+'</p></div><button id="back-exams" class="secondary-button">一覧へ戻る</button></div><section class="panel"><h2>問題一覧</h2><div id="question-list">'+(questions||[]).map((q,i)=>'<div class="question-row"><p><b>Q'+(i+1)+'.</b> '+esc(q.prompt)+'</p><span class="pill">'+esc(q.question_type==="choice"?"選択式":"記述式")+' / '+esc(q.points)+'点</span></div>').join("")+'</div><form id="question-form" class="form-stack"><h2>問題を追加</h2><label class="field">問題文<textarea name="prompt" required></textarea></label><div class="form-grid"><label class="field">形式<select name="type"><option value="choice">選択式</option><option value="text">記述式</option></select></label><label class="field">配点<input name="points" type="number" min="1" value="1" required></label></div><label class="field">選択肢（選択式の場合、1行に1つ）<textarea name="options" placeholder="選択肢A&#10;選択肢B"></textarea></label><label class="field">正解（選択式は選択肢と完全一致）<input name="answer" required></label><div class="form-actions"><button type="submit" class="primary-button">問題を追加</button></div></form><div class="form-actions"><button id="publish-exam" class="primary-button">試験を公開</button></div></section>';
     $("back-exams").onclick=()=>navigate("exams");
     $("question-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const type=f.get("type");const options=String(f.get("options")).split("\n").map(x=>x.trim()).filter(Boolean);const {error}=await state.client.from("questions").insert({exam_id:id,prompt:f.get("prompt"),question_type:type,points:Number(f.get("points")),options:type==="choice"?options:[],correct_answer:f.get("answer"),sort_order:(questions||[]).length+1});if(error)return toast(error.message);toast("問題を追加しました");openExam(id)};
@@ -81,7 +81,7 @@
     if(exam.ends_at&&new Date(exam.ends_at)<new Date())return toast("試験期間が終了しています。");
     const code=prompt("受験コードを入力してください");if(code===null)return;if(code.trim()!==exam.access_code)return toast("受験コードが一致しません。");
     const {data:existing}=await state.client.from("attempts").select("id,status").eq("exam_id",exam.id).eq("student_id",state.user.id).maybeSingle();if(existing)return toast(existing.status==="submitted"?"この試験は提出済みです。":"受験中の答案があります。");
-    const {data:qs,error}=await state.client.from("questions").select("*").eq("exam_id",exam.id).order("sort_order");if(error)return toast(error.message);if(!qs?.length)return toast("この試験には問題が登録されていません。");
+    const {data:qs,error}=await state.client.from("questions").select("id,exam_id,prompt,question_type,options,points,sort_order").eq("exam_id",exam.id).order("sort_order");if(error)return toast(error.message);if(!qs?.length)return toast("この試験には問題が登録されていません。");
     const {data:attempt,error:ae}=await state.client.from("attempts").insert({exam_id:exam.id,student_id:state.user.id,status:"in_progress"}).select().single();if(ae)return toast(ae.message);
     state.currentExam={exam,questions:qs,attempt};state.answers={};state.remaining=exam.duration_minutes*60;renderQuestion(0);startTimer();
   }
@@ -96,10 +96,10 @@
   }
   async function submitExam(auto){
     if(!state.currentExam)return;if(!auto&&!confirm("答案を提出します。提出後は変更できません。よろしいですか？"))return;
-    clearInterval(state.timer);const {exam,questions,attempt}=state.currentExam;let total=0,allAuto=true;
-    const rows=questions.map(q=>{const answer=String(state.answers[q.id]||"").trim();const autoMarked=q.question_type==="choice";const score=autoMarked?(answer===String(q.correct_answer).trim()?Number(q.points):0):null;if(autoMarked)total+=score;else allAuto=false;return{attempt_id:attempt.id,question_id:q.id,answer_text:answer,score,status:autoMarked?"marked":"pending"}});
+    clearInterval(state.timer);const {exam,questions,attempt}=state.currentExam;
+    const rows=questions.map(q=>({attempt_id:attempt.id,question_id:q.id,answer_text:String(state.answers[q.id]||"").trim()}));
     const {error}=await state.client.from("responses").insert(rows);if(error){toast("提出に失敗しました: "+error.message);return}
-    const {error:up}=await state.client.from("attempts").update({status:"submitted",submitted_at:new Date().toISOString(),auto_score:total,grading_status:allAuto?"graded":"pending"}).eq("id",attempt.id);if(up){toast("回答は保存されましたが提出状態の更新に失敗: "+up.message);return}
+    const {error:up}=await state.client.rpc("finalize_attempt",{p_attempt_id:attempt.id});if(up){toast("回答は保存されましたが提出処理に失敗しました: "+up.message);return}
     state.currentExam=null;toast(auto?"制限時間により自動提出しました":"答案を提出しました");await navigate("history");
   }
   async function historyPage(){
