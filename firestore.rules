@@ -110,10 +110,14 @@ service cloud.firestore {
       allow update, delete: if staff();
     }
     match /taskSubmissions/{submissionId} {
-      allow read: if staff() || (activeUser() && resource.data.studentId == request.auth.uid);
+      allow read: if staff() || (activeUser()
+        && (submissionId.matches('.*_' + request.auth.uid)
+          || resource.data.studentId == request.auth.uid));
       allow create: if roleIs('student')
         && submissionId == request.resource.data.taskId + '_' + request.auth.uid
         && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['taskId', 'studentId', 'answer', 'status', 'submittedAt'])
+        && request.resource.data.status == 'submitted'
         && exists(/databases/$(database)/documents/tasks/$(request.resource.data.taskId))
         && get(/databases/$(database)/documents/tasks/$(request.resource.data.taskId)).data.status == 'published';
       allow update: if staff() ||
@@ -122,7 +126,7 @@ service cloud.firestore {
           && request.resource.data.studentId == resource.data.studentId
           && request.resource.data.taskId == resource.data.taskId
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['answer', 'status', 'submittedAt', 'score', 'teacherComment'])
+            .hasOnly(['answer', 'status', 'submittedAt'])
           && request.resource.data.status == 'submitted');
       allow delete: if admin();
     }
